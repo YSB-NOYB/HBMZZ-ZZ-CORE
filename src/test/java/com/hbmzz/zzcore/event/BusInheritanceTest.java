@@ -186,10 +186,9 @@ public class BusInheritanceTest {
         o.next();
         // a SECOND shed needs a fresh loss cycle: shed() dedupes per load
         // (shedLog guard), so driving the module back out and in again is
-        // what makes it emit again. This silence is classified as a
-        // boundary (idempotent dedupe), NOT a dropped event — the formal
-        // pin lives in BackupPowerControllerTest.
-        // repeatedGridLossWithoutRestoreIsSilentByDesign.
+        // what makes it emit again. The repeated-loss silence itself is
+        // PENDING RULING with Faggy — pinned as current behaviour in
+        // BackupPowerControllerTest.repeatedGridLossWithoutRestoreCurrentlyEmitsNothing.
         p.onGridRestored();
         p.onGridLoss();
 

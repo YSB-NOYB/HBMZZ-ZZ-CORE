@@ -72,19 +72,18 @@ public class BackupPowerControllerTest {
 
     // ------------------------------------------------- repeated grid loss
     //
-    // CLASSIFICATION: boundary, not a dropped event. The session's power
-    // machine ignores a loss that arrives while already off NORMAL (that
-    // no-op is deliberate and pinned by GameSessionTest), and shed()
-    // dedupes per load against the shedLog — so a second onGridLoss()
-    // without an intervening restore re-sheds nothing and emits no
-    // LOAD_SHED. That is correct: the loads ARE still shed, so re-announcing
-    // them would be noise, and the restore path needs one complete outage
-    // cycle. The ruling left for Faggy: should a REPEATED loss signal while
-    // already off NORMAL announce anything at all (e.g. a "no-op / already
-    // shed" marker)? The silence asserted below is our reading, not a ruling.
+    // PENDING RULING with Faggy. What CURRENTLY happens: a second
+    // onGridLoss() without an intervening restore emits nothing — the
+    // session's power machine ignores a loss that arrives while already
+    // off NORMAL (pinned by GameSessionTest), and shed() dedupes per load
+    // against the shedLog. Whether that silence is CORRECT is the ruling,
+    // not ours: either "correctly silent" or a dropped event that should
+    // announce something (e.g. a no-op / already-shed marker). The test
+    // below pins the CURRENT behaviour as-is so any change of meaning —
+    // either way — breaks a named test instead of passing silently.
 
     @Test
-    public void repeatedGridLossWithoutRestoreIsSilentByDesign() {
+    public void repeatedGridLossWithoutRestoreCurrentlyEmitsNothing() {
         GameSession s = new GameSession(new StubKernel());
         BackupPowerController c = new BackupPowerController(s, LOADS);
         RecordingBus rec = new RecordingBus();
@@ -101,13 +100,13 @@ public class BackupPowerControllerTest {
                 GameSession.PowerState.TRANSFER, s.powerState());
         assertTrue("loads must still be shed after the second call",
                 c.shedLog().size() > 0);
-        // the boundary under test: NO load.shed, NO power.* — the second
-        // loss is a silent no-op end to end, bus included
+        // current behaviour under observation: NO load.shed, NO power.* —
+        // the second loss is a silent no-op end to end, bus included
         assertTrue("repeated loss leaked events to the bus: " + rec.log(),
                 rec.names().isEmpty());
 
         // and the cycle still completes normally after a real restore,
-        // proving the silence is the dedupe boundary, not a dead module
+        // proving the silence comes from the dedupe path, not a dead module
         rec.clearLog();
         c.onGridRestored();
         c.onGridLoss();
