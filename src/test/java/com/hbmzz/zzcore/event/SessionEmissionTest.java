@@ -75,6 +75,10 @@ public class SessionEmissionTest {
     @Test
     public void scramIsAnnounced() {
         GameSession s = wired();
+        // WHEN it is announced is a pending ruling and is pinned in
+        // ScramTimingTest; this test only pins THAT it is announced at all.
+        // Picking an order here would be the very thing that test forbids.
+        s.setScramEmitTiming(EmitTiming.AFTER_KERNEL);
         s.scram();
         assertEquals(Collections.singletonList(SessionEvents.SCRAM), rec.names());
     }
@@ -94,6 +98,9 @@ public class SessionEmissionTest {
         s.beginTransferToBackup();
         s.confirmTransferDone();
         s.onGridRestored();
+        // scram needs an explicit order while the ruling is pending; this
+        // guard is about the OTHER actions going silent, not about scram
+        s.setScramEmitTiming(EmitTiming.AFTER_KERNEL);
         s.scram();
 
         assertTrue("an action emitted nothing", !rec.names().isEmpty());

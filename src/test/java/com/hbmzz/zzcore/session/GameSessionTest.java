@@ -1,5 +1,6 @@
 package com.hbmzz.zzcore.session;
 
+import com.hbmzz.zzcore.event.EmitTiming;
 import org.junit.Test;
 
 import static org.junit.Assert.assertEquals;
@@ -169,6 +170,10 @@ public class GameSessionTest {
     public void scramPassthrough() {
         StubKernel k = new StubKernel();
         GameSession s = new GameSession(k);
+        // the ordering ruling is still owed; a test that only cares that the
+        // command reaches the kernel picks an order explicitly rather than
+        // leaning on whatever the default happens to be
+        s.setScramEmitTiming(EmitTiming.AFTER_KERNEL);
         s.scram();
         assertEquals(1, k.scramCount());
     }

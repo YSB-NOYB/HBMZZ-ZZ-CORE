@@ -1,6 +1,7 @@
 package com.hbmzz.zzcore.session;
 
 import com.hbmzz.zzcore.event.BusInheritor;
+import com.hbmzz.zzcore.event.EmitTiming;
 import com.hbmzz.zzcore.event.EventBus;
 import com.hbmzz.zzcore.event.SessionEvents;
 import com.hbmzz.zzcore.kernel.KernelBridge;
@@ -64,6 +65,12 @@ public final class GameSession {
 
     /** Seconds the last power-state change was accepted (telemetry). */
     private double lastPowerTransitionAt = 0.0;
+
+    /**
+     * When the scram event reaches the bus relative to the kernel call.
+     * UNDECIDED until Faggy rules; see {@link EmitTiming}.
+     */
+    private EmitTiming scramEmitTiming = EmitTiming.UNDECIDED;
 
     public GameSession(KernelBridge kernel) {
         if (kernel == null) {
@@ -320,23 +327,53 @@ public final class GameSession {
      * Emergency shutdown passthrough (DFC RUNNING scenario).
      *
      * <p>Emitted on the bus: a scram is the single most consequential
-     * thing that can happen to a session, and a renderer that does not
-     * hear about it would keep drawing a running plant.
+     * thing that can happen to a session, and a renderer that does not hear
+     * about it would keep drawing a running plant.
      *
-     * <p><b>PENDING RULING — do not treat the ordering below as settled.</b>
-     * The event is currently emitted AFTER the kernel call, so a listener
-     * reading state sees the post-scram world and no renderer keeps drawing
-     * a running plant. Emitting BEFORE would instead let a listener act on
-     * the decision before the kernel takes effect, at the cost of seeing the
-     * pre-scram world and of an event that has already gone out if the
-     * kernel call throws. Whether that trade is right is a state-machine
-     * semantics question, not an implementation detail: it is with Faggy.
-     * Whichever way the ruling goes, the order must then be written as a
-     * guard test so it stops living only in this comment.
+     * <p><b>ORDERING IS PENDING A RULING.</b> Whether the event goes out
+     * before or after {@code kernel.scram()} is not settled; it is with
+     * Faggy, and the answer changes what every listener sees. Call
+     * {@link #setScramEmitTiming} to make the session honour a chosen
+     * {@link EmitTiming}; the default is {@link EmitTiming#UNDECIDED}, which
+     * refuses to pretend the question was answered. See
+     * {@link ScramTimingException} for what that refusal looks like.
      */
     public void scram() {
-        kernel.scram();
-        emit(SessionEvents.SCRAM);
+        EmitTiming timing = scramEmitTiming;
+        if (timing == EmitTiming.UNDECIDED) {
+            throw new ScramTimingException(
+                    "scram emit timing is undecided: either rule it (Faggy) "
+                            + "or call setScramEmitTiming() with an explicit "
+                            + "order. Refusing to guess so the current code "
+                            + "order does not quietly become the conclusion.");
+        }
+        if (timing == EmitTiming.BEFORE_KERNEL) {
+            emit(SessionEvents.SCRAM);
+            kernel.scram();
+        } else {
+            kernel.scram();
+            emit(SessionEvents.SCRAM);
+        }
+    }
+
+    /**
+     * Choose when the scram event reaches the bus relative to the kernel
+     * call. This is the seam the pending ruling will fill.
+     *
+     * <p>Passing {@link EmitTiming#UNDECIDED} puts the session back into
+     * the refusing state — useful in tests that want to prove the refusal
+     * still works.
+     */
+    public void setScramEmitTiming(EmitTiming timing) {
+        if (timing == null) {
+            throw new IllegalArgumentException("emit timing must not be null");
+        }
+        this.scramEmitTiming = timing;
+    }
+
+    /** The currently chosen scram timing, {@code UNDECIDED} until ruled. */
+    public EmitTiming scramEmitTiming() {
+        return scramEmitTiming;
     }
 
     public double reactorPowerMw() {
