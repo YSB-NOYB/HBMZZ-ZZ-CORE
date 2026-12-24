@@ -1,0 +1,35 @@
+// zz-core v1 — headless session layer + rbmk-sim kernel bridge.
+// Java 8, GPL-3.0. Toolchain: JDK 8 (Temurin 1.8.0_512) + Gradle 4.10.3.
+apply plugin: 'java'
+
+group = 'com.hbmzz'
+version = '0.1.0-SNAPSHOT'
+
+sourceCompatibility = 1.8
+targetCompatibility = 1.8
+
+repositories {
+    mavenCentral()
+}
+
+dependencies {
+    testCompile 'junit:junit:4.13.2'
+}
+
+// Session layer is kernel-free: main sources compile against KernelBridge
+// only, tests run on StubKernel. The real rbmk-sim adapter lands in a
+// later step (source-set wiring once the kernel baseline is pinned).
+sourceSets {
+    main {
+        java { srcDirs = ['src/main/java'] }
+    }
+    test {
+        java { srcDirs = ['src/test/java'] }
+    }
+}
+
+test {
+    testLogging {
+        events 'passed', 'failed', 'skipped'
+    }
+}
