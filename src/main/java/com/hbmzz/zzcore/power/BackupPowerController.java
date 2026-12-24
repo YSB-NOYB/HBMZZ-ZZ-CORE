@@ -1,5 +1,6 @@
 package com.hbmzz.zzcore.power;
 
+import com.hbmzz.zzcore.event.BusInheritor;
 import com.hbmzz.zzcore.event.EventBus;
 import com.hbmzz.zzcore.event.SessionEvents;
 import com.hbmzz.zzcore.session.GameSession;
@@ -37,6 +38,18 @@ public final class BackupPowerController {
      */
     private EventBus bus;
 
+    /**
+     * Stable handle for this module's inheritance, so an explicit
+     * {@link #setEventBus} can withdraw exactly this registration.
+     */
+    private final BusInheritor inheritance =
+            new BusInheritor() {
+                @Override
+                public void adoptBus(EventBus bus) {
+                    BackupPowerController.this.bus = bus;
+                }
+            };
+
     public BackupPowerController(GameSession session, List<String> loadPriority) {
         if (session == null) {
             throw new IllegalArgumentException("session must not be null");
@@ -46,6 +59,7 @@ public final class BackupPowerController {
         }
         this.session = session;
         this.loadPriority = Collections.unmodifiableList(new ArrayList<>(loadPriority));
+        session.registerBusInheritor(inheritance);
     }
 
     public List<String> loadPriority() {
@@ -53,11 +67,14 @@ public final class BackupPowerController {
     }
 
     /**
-     * Adopt the session's bus so shed/restore notifications reach the same
-     * subscribers the renderer already listens on. Passing null detaches.
+     * Override the inherited bus — normally you do NOT call this, the
+     * controller takes the session's bus on its own. Passing null detaches
+     * and stops inheritance, so an explicit choice survives the next
+     * {@code session.setEventBus}.
      */
     public void setEventBus(EventBus bus) {
         this.bus = bus;
+        session.unregisterBusInheritor(inheritance);
     }
 
     private void emit(String name, String load) {

@@ -1,11 +1,14 @@
 package com.hbmzz.zzcore.session;
 
+import com.hbmzz.zzcore.event.BusInheritor;
 import com.hbmzz.zzcore.event.EventBus;
 import com.hbmzz.zzcore.event.SessionEvents;
 import com.hbmzz.zzcore.kernel.KernelBridge;
 import com.hbmzz.zzcore.kernel.KernelClock;
 
+import java.util.ArrayList;
 import java.util.Collections;
+import java.util.List;
 import java.util.Map;
 
 /**
@@ -75,13 +78,65 @@ public final class GameSession {
     /**
      * Attach the event bus. Passing null detaches it (headless use). Every
      * state change below emits through this bus when one is attached.
+     *
+     * <p>Attaching also hands the same bus to every module already built on
+     * this session, so one bus serves the whole plant. Without this the
+     * caller would have to remember to attach the session AND the opening
+     * script AND the backup-power controller, and forgetting one would not
+     * throw — that module would simply go silent on the bus.
      */
     public void setEventBus(EventBus bus) {
         this.bus = bus;
+        if (bus != null) {
+            // Propagate to modules already built. Null is NOT propagated:
+            // detaching the session must not reach back into modules the
+            // caller may have wired to a bus of their own.
+            for (BusInheritor m : inheritors) {
+                m.adoptBus(bus);
+            }
+        }
     }
 
     public EventBus eventBus() {
         return bus;
+    }
+
+    /**
+     * A module that takes its bus from the session rather than from its
+     * caller. Registered at construction, unregistered when the module's
+     * own bus is explicitly set (an explicit choice beats inheritance).
+     */
+    private final List<BusInheritor> inheritors =
+            new ArrayList<BusInheritor>();
+
+    /**
+     * Register a module to inherit this session's bus. Called from a module
+     * constructor.
+     */
+    public void registerBusInheritor(BusInheritor m) {
+        if (m == null) {
+            throw new IllegalArgumentException("inheritor must not be null");
+        }
+        if (!inheritors.contains(m)) {
+            inheritors.add(m);
+        }
+        // a module built AFTER the bus was attached still needs it
+        if (bus != null) {
+            m.adoptBus(bus);
+        }
+    }
+
+    /**
+     * Stop a module from inheriting. Called when the module's bus is set
+     * explicitly, so an override does not get stomped by the next attach.
+     */
+    public void unregisterBusInheritor(BusInheritor m) {
+        inheritors.remove(m);
+    }
+
+    /** Modules currently inheriting this session's bus (telemetry / tests). */
+    public int busInheritorCount() {
+        return inheritors.size();
     }
 
     private void emit(String name) {

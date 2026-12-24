@@ -1,5 +1,6 @@
 package com.hbmzz.zzcore.opening;
 
+import com.hbmzz.zzcore.event.BusInheritor;
 import com.hbmzz.zzcore.event.EventBus;
 import com.hbmzz.zzcore.event.SessionEvents;
 import com.hbmzz.zzcore.session.GameSession;
@@ -43,16 +44,91 @@ public final class OpeningSequence {
     private boolean finished = false;
     private boolean skipped = false;
 
-    /** Inherited from the session so one bus serves the whole script. */
+    /**
+     * Parse a script order from config-supplied event names.
+     *
+     * <p>This is the read path for {@code opening.script}. It accepts NAMES
+     * only — a name that is not a known {@link Event} is rejected rather
+     * than ignored, so a typo in the config file cannot silently drop a
+     * beat from the opening.
+     *
+     * @throws IllegalArgumentException on an unknown name or a duplicate
+     */
+    public static List<Event> parseScript(List<String> names) {
+        if (names == null) {
+            throw new IllegalArgumentException("script names must not be null");
+        }
+        List<Event> out = new ArrayList<Event>();
+        for (String raw : names) {
+            String name = raw == null ? "" : raw.trim();
+            Event e;
+            try {
+                e = Event.valueOf(name);
+            } catch (IllegalArgumentException unknown) {
+                throw new IllegalArgumentException(
+                        "unknown opening event in script: '" + raw
+                                + "' (known: " + java.util.Arrays.asList(Event.values()) + ")");
+            }
+            if (out.contains(e)) {
+                throw new IllegalArgumentException(
+                        "duplicate opening event in script: " + name);
+            }
+            out.add(e);
+        }
+        return Collections.unmodifiableList(out);
+    }
+
+    /**
+     * Inherited from the session so one bus serves the whole script. This
+     * used to be a plain field the caller had to fill in by hand; a caller
+     * who forgot would see the opening play with nothing announced. It now
+     * arrives by registration (see {@link #inheritance}).
+     */
     private EventBus bus;
 
+    /**
+     * Stable handle for this module's inheritance. Held in a field so an
+     * explicit {@link #setEventBus} can withdraw exactly this registration.
+     */
+    private final BusInheritor inheritance =
+            new BusInheritor() {
+                @Override
+                public void adoptBus(EventBus bus) {
+                    OpeningSequence.this.bus = bus;
+                }
+            };
+
+    /**
+     * Build a script over every known event, in declaration order.
+     */
     public OpeningSequence(GameSession session) {
+        this(session, java.util.Arrays.asList(Event.values()));
+    }
+
+    /**
+     * Build a script in a supplied order. The order is data (config-driven);
+     * the set of beats it may contain is not — {@link #parseScript} rejects
+     * anything outside {@link Event}.
+     *
+     * @param script event order, already parsed
+     */
+    public OpeningSequence(GameSession session, List<Event> script) {
         if (session == null) {
             throw new IllegalArgumentException("session must not be null");
         }
+        if (script == null || script.isEmpty()) {
+            throw new IllegalArgumentException("script must not be empty");
+        }
         this.session = session;
-        this.script = Collections.unmodifiableList(java.util.Arrays.asList(Event.values()));
+        this.script = Collections.unmodifiableList(new ArrayList<Event>(script));
         this.skipPolicy = SkipPolicy.UNDECIDED;
+        // register first: the session pushes its bus now if it has one
+        session.registerBusInheritor(inheritance);
+    }
+
+    /** The script this sequence will play, in order. */
+    public List<Event> script() {
+        return script;
     }
 
     /**
@@ -71,11 +147,14 @@ public final class OpeningSequence {
     }
 
     /**
-     * Adopt the session's bus so scripted events reach the renderer.
-     * Passing null detaches. Null = nothing listening.
+     * Override the inherited bus — normally you do NOT call this, the script
+     * takes the session's bus on its own. Passing null detaches and stops
+     * inheritance, so an explicit choice is not overwritten by the next
+     * {@code session.setEventBus}.
      */
     public void setEventBus(EventBus bus) {
         this.bus = bus;
+        session.unregisterBusInheritor(inheritance);
     }
 
     /** Payload carrying one string-valued fact — never a number. */

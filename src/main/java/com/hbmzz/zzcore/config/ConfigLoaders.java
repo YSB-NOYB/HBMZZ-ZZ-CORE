@@ -26,7 +26,8 @@ import java.util.List;
  *   <li>The opening skip policy is NOT read from config either. It is a
  *       decision, not a list; reading "allow" off a text file would let a
  *       config edit silently resolve a ruling the director has not made.
- *       {@link OpeningSequence} therefore comes back UNDECIDED.</li>
+ *       {@link OpeningSequence} therefore comes back UNDECIDED. The script
+ *       ORDER is data and IS read from config.</li>
  * </ul>
  */
 public final class ConfigLoaders {
@@ -66,11 +67,25 @@ public final class ConfigLoaders {
     }
 
     /**
-     * Build an opening sequence. The script's event list is NOT taken from
-     * config: the v1 script is fixed by the requirements, and the skip
-     * policy is a decision, not data. This factory exists so callers have
-     * one entry point per module and cannot accidentally wire a config
-     * string into a decision.
+     * Build an opening sequence whose play order comes from
+     * {@link ConfigKeys#OPENING_SCRIPT}.
+     *
+     * <p>The script ORDER is data, so it is read from config. What is NOT
+     * read from config is the skip policy — that is a decision, not a list,
+     * and the sequence comes back {@code UNDECIDED} either way.
+     *
+     * @throws IllegalStateException when the key is absent or empty
+     */
+    public static OpeningSequence opening(GameSession session,
+                                          ConfigSource config) {
+        return new OpeningSequence(session,
+                OpeningSequence.parseScript(
+                        require(config, ConfigKeys.OPENING_SCRIPT)));
+    }
+
+    /**
+     * Build an opening sequence over every known event in declaration
+     * order, with no config file. Use when no config has been delivered yet.
      */
     public static OpeningSequence opening(GameSession session) {
         return new OpeningSequence(session);

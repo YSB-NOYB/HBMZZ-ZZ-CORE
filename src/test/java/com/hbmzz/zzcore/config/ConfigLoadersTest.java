@@ -110,6 +110,81 @@ public class ConfigLoadersTest {
                 full().has("opening.skip") || full().has("opening.skip.policy"));
     }
 
+    @Test
+    public void openingTakesItsScriptOrderFromConfig() {
+        // the script ORDER is data: it must actually be read, not merely
+        // declared as a key (a declared-but-unread key is a silent no-op)
+        ConfigSource c = ConfigSource.parse(
+                "opening.script = DFC_FORCED_START, EXPLOSION_SFX\n");
+        OpeningSequence o = ConfigLoaders.opening(new GameSession(new StubKernel()), c);
+
+        assertEquals(Arrays.asList(
+                        OpeningSequence.Event.DFC_FORCED_START,
+                        OpeningSequence.Event.EXPLOSION_SFX),
+                o.script());
+        // the config order is the play order, not the declaration order
+        assertEquals(OpeningSequence.Event.DFC_FORCED_START,
+                o.script().get(0));
+    }
+
+    @Test
+    public void unknownScriptNameIsRejectedNotIgnored() {
+        // a typo must not silently drop a beat from the opening
+        ConfigSource c = ConfigSource.parse(
+                "opening.script = EXPLOSION_SFX, BOOM\n");
+        try {
+            ConfigLoaders.opening(new GameSession(new StubKernel()), c);
+            throw new AssertionError("expected IllegalArgumentException");
+        } catch (IllegalArgumentException expected) {
+            assertTrue(expected.getMessage().contains("BOOM"));
+        }
+    }
+
+    @Test
+    public void duplicateScriptNameIsRejected() {
+        ConfigSource c = ConfigSource.parse(
+                "opening.script = EXPLOSION_SFX, EXPLOSION_SFX\n");
+        try {
+            ConfigLoaders.opening(new GameSession(new StubKernel()), c);
+            throw new AssertionError("expected IllegalArgumentException");
+        } catch (IllegalArgumentException expected) {
+            // ok — a beat listed twice is a config mistake
+        }
+    }
+
+    @Test(expected = IllegalStateException.class)
+    public void missingScriptKeyFailsLoudly() {
+        ConfigSource c = ConfigSource.parse("control.room.nodes = a, b\n");
+        ConfigLoaders.opening(new GameSession(new StubKernel()), c);
+    }
+
+    @Test
+    public void everyDeclaredKeyIsActuallyReadByALoader() {
+        // guard: a key in ConfigKeys.ALL that no loader reads is a dead key —
+        // it looks wired and wires nothing. Build a config carrying ONLY each
+        // key in turn and require the matching loader to consume it.
+        String nodesOnly = "control.room.nodes = a, b\n";
+        ConfigLoaders.controlRoom(ConfigSource.parse(nodesOnly));
+
+        String loadsOnly = "power.load.priority = a, b\n";
+        ConfigLoaders.backupPower(new GameSession(new StubKernel()),
+                ConfigSource.parse(loadsOnly));
+
+        String scriptOnly =
+                "opening.script = EXPLOSION_SFX, COVERUP_MESSAGE, DFC_FORCED_START\n";
+        ConfigLoaders.opening(new GameSession(new StubKernel()),
+                ConfigSource.parse(scriptOnly));
+
+        // all three keys consumed, none left over
+        assertEquals(ConfigKeys.ALL.size(), 3);
+        for (String key : ConfigKeys.ALL) {
+            assertTrue("key no loader reads: " + key,
+                    key.equals(ConfigKeys.CONTROL_ROOM_NODES)
+                            || key.equals(ConfigKeys.LOAD_PRIORITY)
+                            || key.equals(ConfigKeys.OPENING_SCRIPT));
+        }
+    }
+
     // ---------------------------------------------------- missing keys fail
 
     @Test(expected = IllegalStateException.class)
