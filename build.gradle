@@ -8,6 +8,12 @@ version = '0.1.0-SNAPSHOT'
 sourceCompatibility = 1.8
 targetCompatibility = 1.8
 
+// Source files are UTF-8; without this, Windows javac defaults to GBK
+// and chokes on non-ASCII comments.
+tasks.withType(JavaCompile) {
+    options.encoding = 'UTF-8'
+}
+
 repositories {
     mavenCentral()
 }

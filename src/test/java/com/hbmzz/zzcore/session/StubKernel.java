@@ -7,10 +7,10 @@ import com.hbmzz.zzcore.kernel.KernelBridge;
  * session issued and advances a fake clock. No physics, no rbmk-sim
  * dependency — session tests must pass without the kernel jar.
  */
-final class StubKernel implements KernelBridge {
+public final class StubKernel implements KernelBridge {
 
-    double lastPumpDemand = Double.NaN;
-    double lastAuxDemand = Double.NaN;
+    public double lastPumpDemand = Double.NaN;
+    public double lastAuxDemand = Double.NaN;
     int scramCount = 0;
     int stepCount = 0;
     double elapsed = 0.0;
