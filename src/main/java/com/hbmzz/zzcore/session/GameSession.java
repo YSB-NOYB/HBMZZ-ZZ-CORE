@@ -321,8 +321,18 @@ public final class GameSession {
      *
      * <p>Emitted on the bus: a scram is the single most consequential
      * thing that can happen to a session, and a renderer that does not
-     * hear about it would keep drawing a running plant. Emitted AFTER the
-     * kernel call so a listener reading state sees the post-scram world.
+     * hear about it would keep drawing a running plant.
+     *
+     * <p><b>PENDING RULING — do not treat the ordering below as settled.</b>
+     * The event is currently emitted AFTER the kernel call, so a listener
+     * reading state sees the post-scram world and no renderer keeps drawing
+     * a running plant. Emitting BEFORE would instead let a listener act on
+     * the decision before the kernel takes effect, at the cost of seeing the
+     * pre-scram world and of an event that has already gone out if the
+     * kernel call throws. Whether that trade is right is a state-machine
+     * semantics question, not an implementation detail: it is with Faggy.
+     * Whichever way the ruling goes, the order must then be written as a
+     * guard test so it stops living only in this comment.
      */
     public void scram() {
         kernel.scram();
