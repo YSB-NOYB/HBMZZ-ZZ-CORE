@@ -136,6 +136,93 @@ public class BusInheritanceTest {
                 Collections.singletonList(SessionEvents.OPENING_EVENT), rec.names());
     }
 
+    // ------------------------------------------------- detach, then re-attach
+    //
+    // Probe-verified combination that had no test of its own, now pinned.
+    // The semantics asserted below are OURS, not ruled: detach does not
+    // clear registrations, so a module inherited onto an old bus follows a
+    // freshly attached bus. Flagged to Faggy as a pending ruling — if the
+    // call goes the other way, these tests turn red by design and the
+    // registrations must be cleared (or marked dormant) on detach.
+
+    @Test
+    public void reattachAfterDetachPushesModulesOntoTheNewBus() {
+        GameSession s = fresh();
+        OpeningSequence o = new OpeningSequence(s);
+        RecordingBus first = new RecordingBus();
+        RecordingBus second = new RecordingBus();
+
+        s.setEventBus(first.bus());
+        o.next();
+        first.clearLog();
+
+        s.setEventBus(null);      // detach: modules are NOT recalled
+        assertEquals("detach should drop the registration",
+                1, s.busInheritorCount());
+
+        s.setEventBus(second.bus());   // fresh attach pushes EVERY registered module
+        o.next();
+
+        assertEquals("module followed the new bus",
+                Collections.singletonList(SessionEvents.OPENING_EVENT), second.names());
+        assertTrue("old bus should receive nothing more", first.names().isEmpty());
+    }
+
+    @Test
+    public void reattachPushesEveryInheritingModule() {
+        GameSession s = fresh();
+        OpeningSequence o = new OpeningSequence(s);
+        BackupPowerController p = new BackupPowerController(s, LOADS);
+        RecordingBus first = new RecordingBus();
+        RecordingBus second = new RecordingBus();
+
+        s.setEventBus(first.bus());
+        o.next();
+        p.onGridLoss();
+        first.clearLog();
+
+        s.setEventBus(null);
+        s.setEventBus(second.bus());
+        o.next();
+        // a SECOND shed needs a fresh loss cycle: shed() dedupes per load
+        // (shedLog guard), so driving the module back out and in again is
+        // what makes it emit again
+        p.onGridRestored();
+        p.onGridLoss();
+
+        assertTrue("opening did not follow the re-attach",
+                second.names().contains(SessionEvents.OPENING_EVENT));
+        assertTrue("backup power did not follow the re-attach: " + second.log(),
+                second.names().contains(SessionEvents.LOAD_SHED));
+        assertTrue("old bus should be quiet after re-attach", first.names().isEmpty());
+    }
+
+    @Test
+    public void reattachAfterDetachDoesNotStompAnExplicitBus() {
+        // the withdrawal made by an explicit setEventBus must survive the
+        // detach/attach cycle — detach cleared nothing, but neither did it
+        // resurrect a registration the module itself withdrew
+        GameSession s = fresh();
+        OpeningSequence o = new OpeningSequence(s);
+        RecordingBus own = new RecordingBus();
+        RecordingBus first = new RecordingBus();
+        RecordingBus second = new RecordingBus();
+
+        o.setEventBus(own.bus());   // explicit: withdraws the registration
+        s.setEventBus(first.bus());
+        s.setEventBus(null);
+        s.setEventBus(second.bus());
+
+        o.next();
+
+        assertEquals("module's explicit bus should still be the only one used",
+                Collections.singletonList(SessionEvents.OPENING_EVENT), own.names());
+        assertTrue("re-attach stomped a withdrawn registration",
+                !second.names().contains(SessionEvents.OPENING_EVENT));
+        assertEquals("withdrawal must survive detach/attach",
+                0, s.busInheritorCount());
+    }
+
     // ------------------------------------------------- no hidden state
 
     @Test
