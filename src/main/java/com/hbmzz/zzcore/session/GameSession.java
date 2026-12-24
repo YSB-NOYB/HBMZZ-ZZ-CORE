@@ -1,6 +1,11 @@
 package com.hbmzz.zzcore.session;
 
+import com.hbmzz.zzcore.event.EventBus;
+import com.hbmzz.zzcore.event.SessionEvents;
 import com.hbmzz.zzcore.kernel.KernelBridge;
+
+import java.util.Collections;
+import java.util.Map;
 
 /**
  * GameSession — headless "one game" state machine (zz-core v1, step 1).
@@ -31,6 +36,13 @@ public final class GameSession {
 
     private final KernelBridge kernel;
 
+    /**
+     * Optional publish/subscribe seam. Null means "nothing is listening"
+     * and every emit site short-circuits; the session stays usable headless
+     * without a bus attached.
+     */
+    private EventBus bus;
+
     private double worldSeconds = 0.0;
     private DfcPhase dfcPhase = DfcPhase.IDLE;
     private PowerState powerState = PowerState.NORMAL;
@@ -46,6 +58,33 @@ public final class GameSession {
             throw new IllegalArgumentException("kernel bridge must not be null");
         }
         this.kernel = kernel;
+    }
+
+    /**
+     * Attach the event bus. Passing null detaches it (headless use). Every
+     * state change below emits through this bus when one is attached.
+     */
+    public void setEventBus(EventBus bus) {
+        this.bus = bus;
+    }
+
+    public EventBus eventBus() {
+        return bus;
+    }
+
+    private void emit(String name) {
+        emit(name, null);
+    }
+
+    private void emit(String name, Map<String, String> payload) {
+        if (bus != null) {
+            bus.emit(name, payload);
+        }
+    }
+
+    /** Payload carrying one string-valued fact — never a number. */
+    private static Map<String, String> fact(String key, String value) {
+        return Collections.singletonMap(key, value);
     }
 
     // ---------------------------------------------------------------- clock
@@ -80,6 +119,7 @@ public final class GameSession {
     public void forceStartDfc() {
         if (dfcPhase == DfcPhase.IDLE) {
             dfcPhase = DfcPhase.FORCED;
+            emit(SessionEvents.DFC_FORCED_START);
         }
     }
 
@@ -90,6 +130,7 @@ public final class GameSession {
     public boolean beginRunning() {
         if (dfcPhase == DfcPhase.FORCED) {
             dfcPhase = DfcPhase.RUNNING;
+            emit(SessionEvents.DFC_BEGAN_RUNNING);
             return true;
         }
         return false;
@@ -112,6 +153,7 @@ public final class GameSession {
     public void setMainPump(boolean running) {
         mainPumpRunning = running;
         kernel.setPumpDemand(running ? 1.0 : 0.0);
+        emit(running ? SessionEvents.MAIN_PUMP_START : SessionEvents.MAIN_PUMP_STOP);
     }
 
     /**
@@ -120,6 +162,7 @@ public final class GameSession {
     public void setAuxPump(boolean running) {
         auxPumpRunning = running;
         kernel.setAuxPumpDemand(running ? 1.0 : 0.0);
+        emit(running ? SessionEvents.AUX_PUMP_START : SessionEvents.AUX_PUMP_STOP);
     }
 
     // --------------------------------------------------------- standby power
@@ -136,6 +179,7 @@ public final class GameSession {
         if (powerState == PowerState.NORMAL) {
             powerState = PowerState.GRID_LOSS;
             lastPowerTransitionAt = worldSeconds;
+            emit(SessionEvents.POWER_GRID_LOSS);
         }
     }
 
@@ -149,6 +193,7 @@ public final class GameSession {
             powerState = PowerState.TRANSFER;
             lastPowerTransitionAt = worldSeconds;
             setAuxPump(true);
+            emit(SessionEvents.POWER_TRANSFER_BEGIN);
         }
     }
 
@@ -159,6 +204,7 @@ public final class GameSession {
         if (powerState == PowerState.TRANSFER) {
             powerState = PowerState.BACKUP;
             lastPowerTransitionAt = worldSeconds;
+            emit(SessionEvents.POWER_TRANSFER_DONE);
         }
     }
 
@@ -176,6 +222,7 @@ public final class GameSession {
         }
         powerState = PowerState.NORMAL;
         lastPowerTransitionAt = worldSeconds;
+        emit(SessionEvents.POWER_RESTORED);
     }
 
     public double lastPowerTransitionAt() {

@@ -1,5 +1,7 @@
 package com.hbmzz.zzcore.opening;
 
+import com.hbmzz.zzcore.event.EventBus;
+import com.hbmzz.zzcore.event.SessionEvents;
 import com.hbmzz.zzcore.session.GameSession;
 
 import java.util.ArrayList;
@@ -41,6 +43,9 @@ public final class OpeningSequence {
     private boolean finished = false;
     private boolean skipped = false;
 
+    /** Inherited from the session so one bus serves the whole script. */
+    private EventBus bus;
+
     public OpeningSequence(GameSession session) {
         if (session == null) {
             throw new IllegalArgumentException("session must not be null");
@@ -66,6 +71,21 @@ public final class OpeningSequence {
     }
 
     /**
+     * Adopt the session's bus so scripted events reach the renderer.
+     * Passing null detaches. Null = nothing listening.
+     */
+    public void setEventBus(EventBus bus) {
+        this.bus = bus;
+    }
+
+    /** Payload carrying one string-valued fact — never a number. */
+    private void emit(String name, String value) {
+        if (bus != null) {
+            bus.emit(name, Collections.singletonMap("event", value));
+        }
+    }
+
+    /**
      * Advance the script by one event. Returns false when the script is
      * exhausted. The DFC_FORCED_START event drives the session state
      * machine (step 1) — the opening's only side effect on game state.
@@ -79,6 +99,7 @@ public final class OpeningSequence {
             return false;
         }
         Event e = script.get(cursor++);
+        emit(SessionEvents.OPENING_EVENT, e.name());
         if (e == Event.DFC_FORCED_START) {
             session.forceStartDfc();
         }
@@ -100,6 +121,7 @@ public final class OpeningSequence {
         // Skipped events are NOT played: cursor stays put, next() is
         // gated by `skipped` from here on.
         skipped = true;
+        emit(SessionEvents.OPENING_SKIPPED, "remaining=" + (script.size() - cursor));
     }
 
     public boolean finished() {

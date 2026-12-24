@@ -1,5 +1,7 @@
 package com.hbmzz.zzcore.power;
 
+import com.hbmzz.zzcore.event.EventBus;
+import com.hbmzz.zzcore.event.SessionEvents;
 import com.hbmzz.zzcore.session.GameSession;
 
 import java.util.ArrayList;
@@ -28,6 +30,13 @@ public final class BackupPowerController {
     private final GameSession session;
     private final List<String> shedLog = new ArrayList<>();
 
+    /**
+     * Bus used for load-shed notifications only. The session carries its
+     * own bus for state-machine events; this one is inherited from it so a
+     * caller wires up a single bus. Null = nothing listening.
+     */
+    private EventBus bus;
+
     public BackupPowerController(GameSession session, List<String> loadPriority) {
         if (session == null) {
             throw new IllegalArgumentException("session must not be null");
@@ -41,6 +50,20 @@ public final class BackupPowerController {
 
     public List<String> loadPriority() {
         return loadPriority;
+    }
+
+    /**
+     * Adopt the session's bus so shed/restore notifications reach the same
+     * subscribers the renderer already listens on. Passing null detaches.
+     */
+    public void setEventBus(EventBus bus) {
+        this.bus = bus;
+    }
+
+    private void emit(String name, String load) {
+        if (bus != null) {
+            bus.emit(name, Collections.singletonMap("load", load));
+        }
     }
 
     /**
@@ -61,17 +84,25 @@ public final class BackupPowerController {
     }
 
     /**
-     * Handle grid restoration: session returns to NORMAL; the shed log
-     * is cleared and loads come back in priority order.
+     * Handle grid restoration: session returns to NORMAL, the shed log is
+     * cleared, and loads come back in reverse-shed order (last off, first
+     * back). The priority list decides WHO gets shed, not the order loads
+     * return — returning them last-off-first-back mirrors the outage.
      */
     public void onGridRestored() {
         session.onGridRestored();
+        // Reverse-shed order: walk the shed log backwards so the last load
+        // shed is the first load restored (LIFO), mirroring the outage.
+        for (int i = shedLog.size() - 1; i >= 0; i--) {
+            emit(SessionEvents.LOAD_RESTORED, shedLog.get(i));
+        }
         shedLog.clear();
     }
 
     private void shed(String load) {
         if (!shedLog.contains(load)) {
             shedLog.add(load);
+            emit(SessionEvents.LOAD_SHED, load);
         }
     }
 

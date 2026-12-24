@@ -34,8 +34,17 @@ public final class EventBus {
     private final Map<String, List<Listener>> listeners =
             new LinkedHashMap<String, List<Listener>>();
 
-    /** Total events dispatched, for telemetry / tests. */
+    /**
+     * Total events dispatched, for telemetry / tests.
+     */
     private int dispatched = 0;
+
+    /**
+     * Listener exceptions are swallowed so one bad subscriber cannot break
+     * game logic. Tests can opt into rethrowing, because there the swallowed
+     * exception is a bug that must be seen. Not for production use.
+     */
+    private boolean rethrowListenerFailures = false;
 
     /**
      * Subscribe to a single event name. Re-subscribing the same listener
@@ -95,10 +104,21 @@ public final class EventBus {
         for (Listener l : new ArrayList<Listener>(forName)) {
             try {
                 l.onEvent(name, snapshot);
-            } catch (RuntimeException ignored) {
+            } catch (RuntimeException e) {
+                if (rethrowListenerFailures) {
+                    throw e;
+                }
                 // a broken subscriber must not break game logic
             }
         }
+    }
+
+    /**
+     * Test hook: when set, a listener exception propagates instead of being
+     * swallowed. Production leaves this off.
+     */
+    public void setRethrowListenerFailures(boolean rethrow) {
+        this.rethrowListenerFailures = rethrow;
     }
 
     public boolean hasListeners(String name) {
