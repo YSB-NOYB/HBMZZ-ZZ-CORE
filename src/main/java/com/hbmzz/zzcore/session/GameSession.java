@@ -3,6 +3,7 @@ package com.hbmzz.zzcore.session;
 import com.hbmzz.zzcore.event.EventBus;
 import com.hbmzz.zzcore.event.SessionEvents;
 import com.hbmzz.zzcore.kernel.KernelBridge;
+import com.hbmzz.zzcore.kernel.KernelClock;
 
 import java.util.Collections;
 import java.util.Map;
@@ -14,7 +15,8 @@ import java.util.Map;
  * unit-testable against a stub KernelBridge. Holds:
  *
  * <ul>
- *   <li>world clock (world time in simulated seconds);</li>
+ *   <li>world clock — read through the {@link KernelClock} seam, never
+ *       held as a private copy;</li>
  *   <li>DFC forced-start flow (idle → forced → running);</li>
  *   <li>main / aux pump start-stop commands routed to the kernel;</li>
  *   <li>standby power state machine
@@ -37,13 +39,20 @@ public final class GameSession {
     private final KernelBridge kernel;
 
     /**
+     * Where the session reads world time from. The kernel owns time; the
+     * session only observes it. Before this seam the session summed its own
+     * {@code dt} into a private field, so its idea of "now" could drift from
+     * the kernel's. There is no private copy left.
+     */
+    private final KernelClock clock;
+
+    /**
      * Optional publish/subscribe seam. Null means "nothing is listening"
      * and every emit site short-circuits; the session stays usable headless
      * without a bus attached.
      */
     private EventBus bus;
 
-    private double worldSeconds = 0.0;
     private DfcPhase dfcPhase = DfcPhase.IDLE;
     private PowerState powerState = PowerState.NORMAL;
 
@@ -58,6 +67,9 @@ public final class GameSession {
             throw new IllegalArgumentException("kernel bridge must not be null");
         }
         this.kernel = kernel;
+        // The bridge hands over its clock. The session never invents one and
+        // keeps no second copy — one clock, one source of truth.
+        this.clock = kernel.clock();
     }
 
     /**
@@ -93,17 +105,35 @@ public final class GameSession {
      * Advance world time by {@code dt} seconds and forward one kernel tick
      * while the plant is not frozen. Pump demands survive across ticks;
      * the kernel owns motor inertia.
+     *
+     * <p>The advance goes to the KERNEL CLOCK, not to a session-local
+     * counter: the session asks time to move and then reads it back from
+     * the same object. What that {@code dt} means in wall-clock or
+     * simulation terms, and what a kernel tick is worth, are pending
+     * numbers — this method carries neither.
      */
     public void tick(double dt) {
         if (dt < 0) {
             throw new IllegalArgumentException("dt must be >= 0");
         }
-        worldSeconds += dt;
+        clock.advance(dt);
         kernel.step();
     }
 
+    /**
+     * World time in simulated seconds, read from the kernel clock.
+     */
     public double worldSeconds() {
-        return worldSeconds;
+        return clock.elapsedSeconds();
+    }
+
+    /**
+     * The clock seam the session reads time through. Exposed so a caller
+     * can attach the same clock object to other listeners; the session
+     * itself only reads it.
+     */
+    public KernelClock clock() {
+        return clock;
     }
 
     // ------------------------------------------------------ DFC forced start
@@ -178,7 +208,7 @@ public final class GameSession {
     public void onGridSignalLost() {
         if (powerState == PowerState.NORMAL) {
             powerState = PowerState.GRID_LOSS;
-            lastPowerTransitionAt = worldSeconds;
+            lastPowerTransitionAt = worldSeconds();
             emit(SessionEvents.POWER_GRID_LOSS);
         }
     }
@@ -191,7 +221,7 @@ public final class GameSession {
     public void beginTransferToBackup() {
         if (powerState == PowerState.GRID_LOSS) {
             powerState = PowerState.TRANSFER;
-            lastPowerTransitionAt = worldSeconds;
+            lastPowerTransitionAt = worldSeconds();
             setAuxPump(true);
             emit(SessionEvents.POWER_TRANSFER_BEGIN);
         }
@@ -203,7 +233,7 @@ public final class GameSession {
     public void confirmTransferDone() {
         if (powerState == PowerState.TRANSFER) {
             powerState = PowerState.BACKUP;
-            lastPowerTransitionAt = worldSeconds;
+            lastPowerTransitionAt = worldSeconds();
             emit(SessionEvents.POWER_TRANSFER_DONE);
         }
     }
@@ -221,7 +251,7 @@ public final class GameSession {
             setAuxPump(false);
         }
         powerState = PowerState.NORMAL;
-        lastPowerTransitionAt = worldSeconds;
+        lastPowerTransitionAt = worldSeconds();
         emit(SessionEvents.POWER_RESTORED);
     }
 
@@ -231,9 +261,17 @@ public final class GameSession {
 
     // ------------------------------------------------------------ telemetry
 
-    /** Emergency shutdown passthrough (DFC RUNNING scenario). */
+    /**
+     * Emergency shutdown passthrough (DFC RUNNING scenario).
+     *
+     * <p>Emitted on the bus: a scram is the single most consequential
+     * thing that can happen to a session, and a renderer that does not
+     * hear about it would keep drawing a running plant. Emitted AFTER the
+     * kernel call so a listener reading state sees the post-scram world.
+     */
     public void scram() {
         kernel.scram();
+        emit(SessionEvents.SCRAM);
     }
 
     public double reactorPowerMw() {

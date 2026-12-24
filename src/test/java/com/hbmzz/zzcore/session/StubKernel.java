@@ -1,6 +1,8 @@
 package com.hbmzz.zzcore.session;
 
 import com.hbmzz.zzcore.kernel.KernelBridge;
+import com.hbmzz.zzcore.kernel.KernelClock;
+import com.hbmzz.zzcore.kernel.StubClock;
 
 /**
  * Recording stub kernel for headless tests: remembers every command the
@@ -11,14 +13,17 @@ public final class StubKernel implements KernelBridge {
 
     public double lastPumpDemand = Double.NaN;
     public double lastAuxDemand = Double.NaN;
-    int scramCount = 0;
-    int stepCount = 0;
-    double elapsed = 0.0;
+    private int scramCount = 0;
+    private int stepCount = 0;
 
     @Override
     public void step() {
         stepCount++;
-        elapsed += 1.0;
+        // No time change here on purpose. The clock seam has exactly ONE
+        // driver: whoever calls KernelClock.advance. A bare step advances
+        // the simulation state, not the clock — otherwise a caller that
+        // advances time and then steps would move time twice, and the two
+        // would silently disagree about how long "now" is.
     }
 
     @Override
@@ -41,8 +46,28 @@ public final class StubKernel implements KernelBridge {
         return 0.0;
     }
 
+    /**
+     * The stub's clock. Backed by a real {@link StubClock} so tests can
+     * assert the session drove the KERNEL's time rather than keeping a
+     * private copy.
+     */
+    private final StubClock clock = new StubClock();
+
     @Override
-    public double elapsedSeconds() {
-        return elapsed;
+    public KernelClock clock() {
+        return clock;
+    }
+
+    /** The stub clock, for tests that need to count advances. */
+    public StubClock stubClock() {
+        return clock;
+    }
+
+    public int stepCount() {
+        return stepCount;
+    }
+
+    public int scramCount() {
+        return scramCount;
     }
 }

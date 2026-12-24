@@ -20,7 +20,7 @@ public class GameSessionTest {
         s.tick(0.5);
         s.tick(1.5);
         assertEquals(2.0, s.worldSeconds(), 1e-9);
-        assertEquals(2, k.stepCount);
+        assertEquals(2, k.stepCount());
     }
 
     @Test(expected = IllegalArgumentException.class)
@@ -170,6 +170,6 @@ public class GameSessionTest {
         StubKernel k = new StubKernel();
         GameSession s = new GameSession(k);
         s.scram();
-        assertEquals(1, k.scramCount);
+        assertEquals(1, k.scramCount());
     }
 }

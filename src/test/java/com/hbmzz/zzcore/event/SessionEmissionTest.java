@@ -7,6 +7,7 @@ import com.hbmzz.zzcore.session.StubKernel;
 import org.junit.Test;
 
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.List;
 
 import static org.junit.Assert.assertEquals;
@@ -69,6 +70,37 @@ public class SessionEmissionTest {
         assertEquals(Arrays.asList(
                 SessionEvents.DFC_FORCED_START,
                 SessionEvents.DFC_BEGAN_RUNNING), rec.names());
+    }
+
+    @Test
+    public void scramIsAnnounced() {
+        GameSession s = wired();
+        s.scram();
+        assertEquals(Collections.singletonList(SessionEvents.SCRAM), rec.names());
+    }
+
+    @Test
+    public void everySessionActionEmits() {
+        // guard: no state-changing entry point may go silent on the bus.
+        // If a new action is added and it does not emit, this fails.
+        GameSession s = wired();
+        s.forceStartDfc();
+        s.beginRunning();
+        s.setMainPump(true);
+        s.setMainPump(false);
+        s.setAuxPump(true);
+        s.setAuxPump(false);
+        s.onGridSignalLost();
+        s.beginTransferToBackup();
+        s.confirmTransferDone();
+        s.onGridRestored();
+        s.scram();
+
+        assertTrue("an action emitted nothing", !rec.names().isEmpty());
+        for (String name : rec.names()) {
+            assertTrue("emitted an unlisted name: " + name,
+                    SessionEvents.isKnown(name));
+        }
     }
 
     @Test

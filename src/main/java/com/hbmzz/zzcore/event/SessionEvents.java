@@ -39,6 +39,13 @@ public final class SessionEvents {
     public static final String LOAD_SHED = "load.shed";
     public static final String LOAD_RESTORED = "load.restored";
 
+    // ----------------------------------------------------- emergency stop
+    /**
+     * Emergency shutdown. Named {@code scram.emergency_stop} rather than a
+     * bare {@code scram} so the table keeps its dotted-name convention.
+     */
+    public static final String SCRAM = "scram.emergency_stop";
+
     // ------------------------------------------------------ opening script
     public static final String OPENING_EVENT = "opening.event";
     public static final String OPENING_SKIPPED = "opening.skipped";
@@ -57,6 +64,7 @@ public final class SessionEvents {
                 POWER_GRID_LOSS, POWER_TRANSFER_BEGIN,
                 POWER_TRANSFER_DONE, POWER_RESTORED,
                 LOAD_SHED, LOAD_RESTORED,
+                SCRAM,
                 OPENING_EVENT, OPENING_SKIPPED);
         ALL = Collections.unmodifiableList(all);
     }
